@@ -25,8 +25,6 @@ SUPPLEMENTARY_GT_MAT_PATH = "/openbayes/home/data/base.mat"
 OUTPUT_DIR = r"/openbayes/home/inverse/outputs_generated_supplementary"
 VIS_DIR = r"/openbayes/home/inverse/visualizations_supplementary"
 
-os.makedirs(OUTPUT_DIR, exist_ok=True)
-os.makedirs(VIS_DIR, exist_ok=True)
 
 
 
@@ -145,6 +143,7 @@ def generate_samples_from_vectors(ckpt_path, condition_vectors, job_ids, top_p, 
     
     output_filename_suffix = f"mode_topp_p{top_p}_t{temperature:.2f}"
     output_file_path = os.path.join(OUTPUT_DIR, f"generated_supplementary_{len(condition_vectors)}samples_{output_filename_suffix}.mat")
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
     sio.savemat(output_file_path, {"generated_indices": output_numpy_final, "job_ids": job_ids})
     print(f"✅ Sample generation completed, file saved to: '{output_file_path}'")
     return output_file_path
@@ -211,6 +210,7 @@ def visualize_supplementary(generated_mat_path, gt_mat_path, job_ids, top_p, tem
 
     H, W = pred_h, pred_w
     num_samples = pred_b
+    cell_H, cell_W = img_list[0].shape
 
     for i in tqdm(range(num_samples), desc="Generating comparison images"):
         job_id = job_ids[i]
