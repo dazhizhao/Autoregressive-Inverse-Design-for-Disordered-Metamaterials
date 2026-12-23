@@ -486,10 +486,13 @@ class SpectralConv2d(nn.Module):
             dtype=torch.cfloat,
             device=x.device,
         )
-        out_ft[:, :, : self.modes1, : self.modes2] = self.compl_mul2d(
-            x_ft[:, :, : self.modes1, : self.modes2],
-            self.weights1,
-        )
+        # Keep the negative band's original precedence on small grids.
+        positive = min(self.modes1, x.size(-2) - self.modes1)
+        if positive > 0:
+            out_ft[:, :, :positive, :self.modes2] = self.compl_mul2d(
+                x_ft[:, :, :positive, :self.modes2],
+                self.weights1[:, :, :positive],
+            )
         out_ft[:, :, -self.modes1 :, : self.modes2] = self.compl_mul2d(
             x_ft[:, :, -self.modes1 :, : self.modes2],
             self.weights2,

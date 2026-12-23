@@ -13,7 +13,7 @@ TENSORBOARD_LOG_DIR = "/openbayes/home/tf_dir"
 OUTPUT_DIR = "/openbayes/home/inverse"
 CHECKPOINT_DIR = os.path.join(OUTPUT_DIR, "checkpoints")
 
-POST_PROCESS_TOP_P = 0.92
+POST_PROCESS_TOP_P = 0.95
 POST_PROCESS_TEMP = 1.0
 
 os.makedirs(TENSORBOARD_LOG_DIR, exist_ok=True)

@@ -23,22 +23,24 @@ class FNODataset(Dataset):
         self.data_map = []
         excel_columns = self.df.columns.astype(str)
         
+        if len(set(self.job_ids)) != len(self.job_ids):
+            raise ValueError("Duplicate Job IDs")
         for job_id in self.job_ids:
             pattern = re.compile(f"^{re.escape(job_id)}([^0-9]|$)")
-            found_col = next((col for col in excel_columns if pattern.match(col)), None)
-            
-            if found_col is None:
-                print(f"Warning: The column corresponding to job {job_id} was not found in the Excel file and was skipped.")
-                continue
+            matches = [col for col in excel_columns if pattern.match(col)]
+            if len(matches) != 1:
+                raise ValueError(f"Expected one response column for {job_id}")
+            found_col = matches[0]
 
             try:
+                if not re.fullmatch(r"Job-\d+", job_id):
+                    raise ValueError("Invalid Job ID")
                 numerical_index = int(job_id.split('-')[1])
                 
                 condition_vector_raw = self.df[found_col].values[:301].astype(np.float32)
                 
-                if len(condition_vector_raw) != 301:
-                    print(f"Warning: job {job_id} has less than 301 data points, actually {len(condition_vector_raw)}. Skipped.")
-                    continue
+                if condition_vector_raw.shape != (301,) or not np.isfinite(condition_vector_raw).all():
+                    raise ValueError("Expected 301 finite response values")
 
                 # Apply smoothing filter
                 condition_vector_smoothed = savgol_filter(condition_vector_raw, 20, 2)
@@ -51,8 +53,7 @@ class FNODataset(Dataset):
                     "condition_vector": condition_vector_smoothed.astype(np.float32)
                 })
             except (ValueError, IndexError) as e:
-                print(f"Warning: An error occurred while processing job {job_id}: {e}")
-                continue
+                raise ValueError(f"Invalid sample {job_id}: {e}") from e
 
     def __len__(self):
         return len(self.data_map)

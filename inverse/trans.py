@@ -9,6 +9,15 @@ from main import instantiate_from_config
 from transformers.generation.utils import top_k_top_p_filtering
 import numpy as np
 
+def sample_token(logits, temperature, top_p):
+    if temperature < 0:
+        raise ValueError("Temperature must be nonnegative")
+    if temperature == 0:
+        return logits.argmax(dim=-1, keepdim=True)
+    filtered = top_k_top_p_filtering(logits / temperature, top_p=top_p)
+    return torch.multinomial(F.softmax(filtered, dim=-1), num_samples=1)
+
+
 class GridTransformer(pl.LightningModule):
     """
     GridTransformer Model
@@ -71,10 +80,11 @@ class GridTransformer(pl.LightningModule):
                steps,
                batch_size=1,
                temperature=1.0,
-               top_p=0.9):
+               top_p=0.95):
         """
         A streamlined version of the sampling function specialized for Top-P (core sampling) + Temperature strategies.
         """
+        was_training = self.training
         self.eval()
         device = self.sos_token.device
         
@@ -87,13 +97,7 @@ class GridTransformer(pl.LightningModule):
             logits_full, _ = self.transformer(idx=None, embeddings=input_seq)
             next_token_logits = logits_full[:, -1, :]
 
-            next_token_logits = next_token_logits / temperature
-            
-            next_token_logits = top_k_top_p_filtering(next_token_logits, top_p=top_p)
-            
-            probs = F.softmax(next_token_logits, dim=-1)
-            
-            next_index = torch.multinomial(probs, num_samples=1)
+            next_index = sample_token(next_token_logits, temperature, top_p)
             
             generated_indices.append(next_index)
 
@@ -106,7 +110,7 @@ class GridTransformer(pl.LightningModule):
         generated_indices_tensor = torch.cat(generated_indices, dim=1)
         final_grid = generated_indices_tensor.view(batch_size, 1, *self.grid_size)
         
-        self.train()
+        self.train(was_training)
         return final_grid
     
     @torch.no_grad()
@@ -117,13 +121,14 @@ class GridTransformer(pl.LightningModule):
         output_dir,
         batch_size=1,
         temperature=1.0,
-        top_p=0.9,
+        top_p=0.95,
         layer_to_vis=5,
         head_to_vis=9
     ):
         """
         Perform sampling and visualize the final sequence with attention.
         """
+        was_training = self.training
         self.eval()
         device = self.sos_token.device
         
@@ -135,10 +140,7 @@ class GridTransformer(pl.LightningModule):
             logits_full, _ = self.transformer(idx=None, embeddings=input_seq)
             next_token_logits = logits_full[:, -1, :]
             
-            next_token_logits = next_token_logits / temperature
-            next_token_logits = top_k_top_p_filtering(next_token_logits, top_p=top_p)
-            probs = F.softmax(next_token_logits, dim=-1)
-            next_index = torch.multinomial(probs, num_samples=1)
+            next_index = sample_token(next_token_logits, temperature, top_p)
             
             next_one_hot = F.one_hot(next_index, num_classes=self.num_classes).float()
             next_embed = self.input_proj(next_one_hot)
@@ -179,6 +181,7 @@ class GridTransformer(pl.LightningModule):
         save_path = os.path.join(output_dir, f"attention_L{layer_to_vis+1}_H{head_to_vis+1}_t{temperature}_p{top_p}.png")
         plt.savefig(save_path, dpi=200, facecolor='white')
         plt.close()
+        self.train(was_training)
 
     def shared_step(self, batch, batch_idx):
         x_one_hot = batch
@@ -201,7 +204,7 @@ class GridTransformer(pl.LightningModule):
             logits.contiguous().view(-1, self.num_classes), 
             target.view(-1)
         )
-        self.log("val/loss", loss, prog_bar=True, logger=True, on_step=True, on_epoch=True)
+        self.log("val_loss", loss, prog_bar=True, logger=True, on_step=False, on_epoch=True)
         return loss
 
     def configure_optimizers(self):

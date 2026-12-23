@@ -54,13 +54,15 @@ if __name__ == '__main__':
             mat_data = scipy.io.loadmat(NEW_MAT_FILE_PATH)
             new_matrices = mat_data['generated_indices']
             num_samples = new_matrices.shape[2]
+            job_ids = [name.strip() for name in mat_data["job_ids"].ravel()]
+            if len(job_ids) != num_samples or len(set(job_ids)) != num_samples:
+                raise ValueError("Expected one unique Job ID per generated structure")
             print(f"Successful loading, found {num_samples} samples to be predicted.")
         except FileNotFoundError:
             print(f"Error: Could not find new .mat file '{NEW_MAT_FILE_PATH}'.")
             exit()
-        except KeyError:
-            print(f"Error: Could not find key 'ind_mat_all' in '{NEW_MAT_FILE_PATH}'. Please ensure the key name is correct.")
-            exit()
+        except KeyError as error:
+            raise ValueError(f"Missing {error} in {NEW_MAT_FILE_PATH}. Regenerate the MAT file with Job IDs.") from error
 
         predictions_dict = {}
         with torch.no_grad():
@@ -69,7 +71,7 @@ if __name__ == '__main__':
                 input_tensor = torch.from_numpy(matrix).unsqueeze(0).unsqueeze(0).to(DEVICE)
                 pred_normalized = fno_model(input_tensor)
                 pred_original = scaler.inverse_transform(pred_normalized.cpu().numpy())
-                job_id = f"Job-{i}"
+                job_id = job_ids[i]
                 predictions_dict[job_id] = pred_original.flatten()
 
         print(f"\nPredictions are being saved to the: '{OUTPUT_EXCEL_PATH}'...")

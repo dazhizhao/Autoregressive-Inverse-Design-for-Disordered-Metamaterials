@@ -59,7 +59,7 @@ def generate_samples(ckpt_path, top_p, temperature):
     output_numpy_final = output_numpy.transpose(1, 2, 0)
     output_filename_suffix = f"mode_topp_p{top_p}_t{temperature:.2f}"
     output_file_path = os.path.join(OUTPUT_DIR, f"generated_clusters_{num_samples}samples_{output_filename_suffix}.mat")
-    sio.savemat(output_file_path, {"generated_indices": output_numpy_final})
+    sio.savemat(output_file_path, {"generated_indices": output_numpy_final, "job_ids": data_module.val_job_ids})
     print(f"The file has been saved to: '{output_file_path}'")
     return output_file_path
 
@@ -101,8 +101,7 @@ def visualize(generated_mat_path, top_p, temperature):
     try:
         # 1. Load model prediction results
         pred_struct = sio.loadmat(generated_mat_path)
-        pred_var_name = [k for k in pred_struct.keys() if not k.startswith('__')][0]
-        predicted_data = pred_struct[pred_var_name].transpose(2, 0, 1) # 转为 (B, H, W)
+        predicted_data = pred_struct["generated_indices"].transpose(2, 0, 1) # 转为 (B, H, W)
 
         # 2. Load ground truth data
         ground_truth_data = sio.loadmat(GROUND_TRUTH_MAT_PATH)['ind_mat_all']
@@ -123,7 +122,10 @@ def visualize(generated_mat_path, top_p, temperature):
 
     H, W = predicted_data.shape[1], predicted_data.shape[2]
     cell_H, cell_W = img_list[0].shape
-    sample_idx_counter = 0
+    job_ids = [name.strip() for name in pred_struct["job_ids"].ravel()]
+    by_id = dict(zip(job_ids, predicted_data))
+    if len(by_id) != len(predicted_data) or len(job_ids) != len(predicted_data):
+        raise ValueError("Generated samples and Job IDs do not match")
 
     cluster_names = sorted(split_data.keys())
     for cluster_name in cluster_names:
@@ -133,19 +135,9 @@ def visualize(generated_mat_path, top_p, temperature):
         os.makedirs(cluster_output_dir, exist_ok=True)
 
         for job_id in tqdm(job_ids_in_cluster, desc=f"Generating comparison plot: {cluster_name}"):
-            if sample_idx_counter >= len(predicted_data):
-                break
-
-            # 1. Get the model predicted index matrix
-            predicted_grid = predicted_data[sample_idx_counter]
-
-            # 2. Get the corresponding ground truth index matrix based on Job ID
-            try:
-                gt_index = int(job_id.split('-')[1])
-                ground_truth_grid = ground_truth_data[:, :, gt_index]
-            except (ValueError, IndexError):
-                sample_idx_counter += 1
-                continue
+            predicted_grid = by_id[job_id]
+            gt_index = int(job_id.split('-')[1])
+            ground_truth_grid = ground_truth_data[:, :, gt_index]
 
             # 3. Reconstruct the ground truth and predicted images separately
             gt_reconstructed = reconstruct_single_image(ground_truth_grid, img_list, H, W, cell_H, cell_W)
@@ -169,7 +161,6 @@ def visualize(generated_mat_path, top_p, temperature):
             plt.savefig(output_filepath, dpi=200)
             plt.close(fig)
 
-            sample_idx_counter += 1
 
 
 def run_post_processing(ckpt_path, top_p, temperature):
@@ -186,7 +177,7 @@ def run_post_processing(ckpt_path, top_p, temperature):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="Generate the index matrix and reconstruct the truth/prediction comparison plot.")
     parser.add_argument('--ckpt_path', type=str, required=True, help='Path to the trained model checkpoint file (.ckpt)')
-    parser.add_argument('--top_p', type=float, default=0.92, help='Top-P sampling probability threshold')
+    parser.add_argument('--top_p', type=float, default=0.95, help='Top-P sampling probability threshold')
     parser.add_argument('--temperature', type=float, default=1.0, help='Sampling temperature coefficient')
     args = parser.parse_args()
     run_post_processing(args.ckpt_path, args.top_p, args.temperature)

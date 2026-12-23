@@ -56,7 +56,7 @@ Clone this repository to your local machine, and install the dependencies.
   ```
 ## Dataset & Checkpoints
 You can find the all the dataset and checkpoints we adopted in this paper from [Google Drive](https://drive.google.com/drive/folders/1lua95cX5zexfpzs-K3D9ZcxsPZSpGtCx?usp=drive_link). </br>
-To remind you, our metamaterial structures are stored through `.mat` format and nonlinear responses are stored through `.xlxs` format. Plz prepare the correct software/tool to open it.
+To remind you, our metamaterial structures are stored through `.mat` format and nonlinear responses are stored through `.xlsx` format. Plz prepare the correct software/tool to open it.
 ## Usage
 ### Autoregressive Transformer Model for Inverse Design
 If you wanna see more details about the autoregressive process, play the gif below:
@@ -68,6 +68,8 @@ To train the autoregressive transformer model, run this code:
   python inverse.py
   ```
 #### Inference Stage
+The paper configuration uses 512-dimensional embeddings. For a 256-dimensional checkpoint, set `n_embd: 256` before loading it.
+
 Plz carefully check your own weight path `path_to_the_weight` below. </br>
 For inversely designing the target obtained from disordered structures, run this code:
 ```sh
@@ -95,11 +97,14 @@ For forward predicting the nonlinear response from certain structures, run this 
 ## Citation
 If you find our work helpful for you, plz cite and have a star for us! :blush:
 ```bibtex
-@article{zhao2025ardisorder,
+@article{zhao2026ardisorder,
   title={Autoregressive Inverse Design of Disordered Metamaterials for Target Nonlinear Response},
   author={Zhao, Dazhi and Xiang, Yujie and Zhang, Peng and Liu, Ning and Wang, Xianqiao and Tang, Keke},
-  booktitle={Thin-Walled Structures},
-  year={2025}
+  journal={Thin-Walled Structures},
+  volume={225},
+  pages={114793},
+  doi={10.1016/j.tws.2026.114793},
+  year={2026}
 }
 ```
 ## Computing Resource Report

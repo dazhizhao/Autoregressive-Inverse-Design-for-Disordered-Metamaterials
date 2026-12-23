@@ -40,23 +40,26 @@ class InverseDataset(Dataset):
         self.data_map = []
         excel_columns = self.df.columns.astype(str)
 
+        if len(set(self.job_ids)) != len(self.job_ids):
+            raise ValueError("Duplicate Job IDs")
         for job_id in self.job_ids:
             pattern = re.compile(f"^{re.escape(job_id)}([^0-9]|$)")
-            found_col = next((col for col in excel_columns if pattern.match(col)), None)
-            
-            if found_col is None:
-                continue
+            matches = [col for col in excel_columns if pattern.match(col)]
+            if len(matches) != 1:
+                raise ValueError(f"Expected one response column for {job_id}")
+            found_col = matches[0]
 
             try:
                 condition_vector_raw = self.df[found_col].values[:301].astype(np.float32)
                 
-                if len(condition_vector_raw) != 301:
-                    print(f"Warning: The condition vector length of job {job_id} is not 301, skip the job.")
-                    continue
+                if condition_vector_raw.shape != (301,) or not np.isfinite(condition_vector_raw).all():
+                    raise ValueError("Expected 301 finite response values")
                 
                 # Apply S-G smoothing filter
                 condition_vector_smoothed = savgol_filter(condition_vector_raw, 20, 2)
 
+                if not re.fullmatch(r"Job-\d+", job_id):
+                    raise ValueError("Invalid Job ID")
                 numerical_index = int(job_id.split('-')[1])
                 ground_truth_grid = self.ground_truth_data[:, :, numerical_index] - 1
 
@@ -66,8 +69,7 @@ class InverseDataset(Dataset):
                     "ground_truth_grid": ground_truth_grid.astype(np.int64) 
                 })
             except (ValueError, IndexError) as e:
-                print(f"Error occurred while processing job {job_id}: {e}")
-                continue
+                raise ValueError(f"Invalid sample {job_id}: {e}") from e
 
     def __len__(self):
         return len(self.data_map)
@@ -120,6 +122,7 @@ class InverseDataModule(pl.LightningDataModule):
         # 4. Create Subset
         self.train_dataset = Subset(full_dataset, train_indices)
         self.val_dataset = Subset(full_dataset, val_indices)
+        self.val_job_ids = [full_dataset.data_map[i]["job_id"] for i in val_indices]
 
     def custom_collate_fn(self, batch):
         vectors, grids = zip(*batch)

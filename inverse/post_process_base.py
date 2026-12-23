@@ -56,19 +56,14 @@ def get_fitted_scaler(original_excel_path, original_json_path):
     train_vectors_smoothed = []
     for job_id in tqdm(train_job_ids, desc="Smoothen training vectors"):
         pattern = re.compile(f"^{re.escape(job_id)}([^0-9]|$)")
-        found_col = next((col for col in original_columns if pattern.match(col)), None)
-        
-        if found_col is None:
-            continue
-        
-        try:
-            vector_raw = df_original[found_col].values[:301].astype(np.float32)
-            if len(vector_raw) == 301:
-                vector_smoothed = savgol_filter(vector_raw, 20, 2)
-                train_vectors_smoothed.append(vector_smoothed)
-        except Exception:
-            continue
-    
+        matches = [col for col in original_columns if pattern.match(col)]
+        if len(matches) != 1:
+            raise ValueError(f"Expected one response column for {job_id}")
+        vector_raw = df_original[matches[0]].values[:301].astype(np.float32)
+        if vector_raw.shape != (301,) or not np.isfinite(vector_raw).all():
+            raise ValueError(f"Invalid training curve for {job_id}")
+        train_vectors_smoothed.append(savgol_filter(vector_raw, 20, 2))
+
     if not train_vectors_smoothed:
         print("❌ Error: No valid training vectors extracted from the original Excel.")
         return None
@@ -94,10 +89,11 @@ def load_and_process_supplementary_data(file_path, fitted_scaler):
     all_job_ids = []
     for col in job_columns:
         job_id = normalize_job_id(col.strip())
-        vector = df[col].dropna().values[:301].astype(np.float32)
-        if len(vector) == 301:
-            all_vectors_raw.append(vector)
-            all_job_ids.append(job_id)
+        vector = df[col].values[:301].astype(np.float32)
+        if job_id in all_job_ids or vector.shape != (301,) or not np.isfinite(vector).all():
+            raise ValueError(f"Duplicate or invalid response for {job_id}")
+        all_vectors_raw.append(vector)
+        all_job_ids.append(job_id)
 
     if not all_vectors_raw:
         print("❌ Error: No valid 301-dimensional vectors loaded from supplementary Excel.")
@@ -115,7 +111,7 @@ def load_and_process_supplementary_data(file_path, fitted_scaler):
     return condition_vectors_processed, all_job_ids
 
 
-def generate_samples_from_vectors(ckpt_path, condition_vectors, top_p, temperature):
+def generate_samples_from_vectors(ckpt_path, condition_vectors, job_ids, top_p, temperature):
     """Load the specified model and generate samples from the directly passed, processed condition vectors."""
     print("\n--- Step 1: Start generating samples from processed supplementary data ---")
     print(f"Sampling strategy: Top-P = {top_p}, Temperature = {temperature}")
@@ -149,7 +145,7 @@ def generate_samples_from_vectors(ckpt_path, condition_vectors, top_p, temperatu
     
     output_filename_suffix = f"mode_topp_p{top_p}_t{temperature:.2f}"
     output_file_path = os.path.join(OUTPUT_DIR, f"generated_supplementary_{len(condition_vectors)}samples_{output_filename_suffix}.mat")
-    sio.savemat(output_file_path, {"generated_indices": output_numpy_final})
+    sio.savemat(output_file_path, {"generated_indices": output_numpy_final, "job_ids": job_ids})
     print(f"✅ Sample generation completed, file saved to: '{output_file_path}'")
     return output_file_path
 
@@ -186,8 +182,7 @@ def visualize_supplementary(generated_mat_path, gt_mat_path, job_ids, top_p, tem
 
     try:
         pred_struct = sio.loadmat(generated_mat_path)
-        pred_var_name = [k for k in pred_struct.keys() if not k.startswith('__')][0]
-        predicted_data = pred_struct[pred_var_name]
+        predicted_data = pred_struct["generated_indices"]
 
         gt_struct = sio.loadmat(gt_mat_path)
         gt_var_name = [k for k in gt_struct.keys() if not k.startswith('__')][0]
@@ -211,12 +206,11 @@ def visualize_supplementary(generated_mat_path, gt_mat_path, job_ids, top_p, tem
     if pred_h != gt_h or pred_w != gt_w:
         print(f"\n❌ Critical Error: Geometric dimensions of predicted results ({pred_h}, {pred_w}) do not match ground truth ({gt_h}, {gt_w})!")
         return
-    if pred_b != gt_b:
-        print(f"\n⚠️ Warning: Number of samples in predicted results ({pred_b}) does not match ground truth ({gt_b}). Will process according to the minimum sample size.")
+    if pred_b != gt_b or pred_b != len(job_ids):
+        raise ValueError("Prediction, ground truth and Job ID counts must agree")
 
     H, W = pred_h, pred_w
-    num_samples = min(pred_b, gt_b, len(job_ids))
-    cell_H, cell_W = img_list[0].shape
+    num_samples = pred_b
 
     for i in tqdm(range(num_samples), desc="Generating comparison images"):
         job_id = job_ids[i]
@@ -266,6 +260,7 @@ def run_post_processing(ckpt_path, top_p, temperature):
     generated_mat_file = generate_samples_from_vectors(
         ckpt_path=ckpt_path,
         condition_vectors=condition_vectors,
+        job_ids=job_ids,
         top_p=top_p,
         temperature=temperature
     )
@@ -286,7 +281,7 @@ def run_post_processing(ckpt_path, top_p, temperature):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="Generate predictions for supplementary data and compare with ground truth (integrating S-G smoothing and training set Scaler).")
     parser.add_argument('--ckpt_path', type=str, required=True, help='Path to the trained model checkpoint file (.ckpt)')
-    parser.add_argument('--top_p', type=float, default=0.92, help='Top-P sampling probability threshold')
+    parser.add_argument('--top_p', type=float, default=0.95, help='Top-P sampling probability threshold')
     parser.add_argument('--temperature', type=float, default=1.0, help='Sampling temperature coefficient')
     args = parser.parse_args()
     run_post_processing(args.ckpt_path, args.top_p, args.temperature)
